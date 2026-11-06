@@ -2,6 +2,10 @@
 
 What changed in each version. The section of a version is also the text of its GitHub release.
 
+## 0.6.16 — 2026-11-06
+
+- **Kys's page opens out of its button**, as an app opens from its icon: in the open island, the Kys button swells into a bubble that fills the whole island, the page growing inside it, while Kys's little eyes fly to its face. Back, the other way: the page shrinks into the bubble, which lands on the button.
+
 ## 0.6.15 — 2026-11-06
 
 - **Kys in glass bends what's behind it, like the island**: the same glass (blur, thick bulging rim, colors split by Crystal), not just its look. On its page, its face bends the island behind it; in the settings, the buddy bends the page behind it; running free on the screen with the Liquid Glass theme, its pill bends the screen behind it (Kysland copies the screen around it as it runs, as it does under the island).

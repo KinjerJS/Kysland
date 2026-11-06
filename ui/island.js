@@ -177,10 +177,11 @@
         this.inner.appendChild(next);
         view.mount?.(next);
         view.update?.(next);
+        const stay = this.swell(this.swellNext, old, next, view); // a button opening its page, or back
         if (old) {
           old.classList.remove('shown');
           old.classList.add('leaving');
-          setTimeout(() => old.remove(), 320);
+          setTimeout(() => old.remove(), stay || 320);
         }
         this.current = next;
         this.key = view.key;
@@ -188,6 +189,7 @@
         for (const [a, b] of pairs) this.fly(a, fromRects.get(a.dataset.morph), b, smooth, to.get(b.dataset.morph));
         requestAnimationFrame(() => next.classList.add('shown'));
       }
+      this.swellNext = null; // asked for this view only (swell)
       this.el.dataset.size = view.size;
       this.el.dataset.shape = view.shape || ''; // at rest on a side: 'bubble' / 'vertical' (compactView)
       this.resize();
@@ -198,6 +200,11 @@
      *  that (centered on its middle, which moves unless the island is halfway along its edge; a
      *  bubble floats off the edge...). Measured on an invisible copy of the island in that state. */
     landing(next, view) {
+      return this.ahead(next, view, (ghost, copy) => new Map([...copy.querySelectorAll('[data-morph]')].map((el) => [el.dataset.morph, el.getBoundingClientRect()])));
+    }
+
+    /** measure(ghost, copy) on the island as it will be with the new view (see landing). */
+    ahead(next, view, measure) {
       const ghost = this.el.cloneNode(false);
       ghost.classList.add('ghost');
       ghost.dataset.size = view.size;
@@ -209,9 +216,68 @@
       inner.appendChild(copy);
       ghost.appendChild(inner);
       document.body.appendChild(ghost);
-      const rects = new Map([...copy.querySelectorAll('[data-morph]')].map((el) => [el.dataset.morph, el.getBoundingClientRect()]));
+      const result = measure(ghost, copy);
       ghost.remove();
-      return rects;
+      return result;
+    }
+
+    /**
+     * A button opening its page as an app opens from its icon (Kys's, in the open island): a bubble
+     * with the button's look swells from it to the whole island while the page shows through a
+     * hole that grows with it, then the bubble melts away. Back (`to`: the button's selector in the
+     * view coming), the other way: the page shrinks into a bubble that lands on the button. Returns
+     * how long the view leaving must stay (ms), 0 when nothing swells.
+     */
+    swell(s, old, next, view) {
+      if (!s || !old || this.carried || stillMotion()) return 0;
+      const radii = (el) => { const cs = getComputedStyle(el); return [cs.borderTopLeftRadius, cs.borderTopRightRadius, cs.borderBottomRightRadius, cs.borderBottomLeftRadius].join(' '); };
+      const end = this.ahead(next, view, (ghost, copy) => ({
+        island: ghost.getBoundingClientRect(), radius: radii(ghost),
+        btn: s.to ? copy.querySelector(s.to)?.getBoundingClientRect() : null,
+      }));
+      const btnEl = s.from || next.querySelector(s.to);
+      const btn = s.from ? s.from.getBoundingClientRect() : end.btn;
+      if (!btnEl || !btn?.width) return 0;
+      const opening = !!s.from, page = opening ? next : old;
+      next.classList.add('morphing'); // no zoom on the views: the hole is cut in their own pixels
+      old.classList.add('morphing');
+      const box = (r, radius) => ({ left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px`, borderRadius: radius });
+      const small = box(btn, `${btn.height / 2}px`);
+      const big = opening ? box(end.island, end.radius) : box(this.el.getBoundingClientRect(), radii(this.el));
+      const blob = document.createElement('div');
+      blob.className = 'swell';
+      this.flyLayer.appendChild(blob);
+      // The page, shrunk to the button's width and cut to its round shape, grows with the bubble
+      // to its own place (or the other way). Its size and its cut don't change at the same pace:
+      // worked out every 1/12 of the way, so it fills the bubble all along.
+      const v = page.getBoundingClientRect();
+      const lerp = (a, b, u) => a + (b - a) * u;
+      const [p0, p1, r0, r1] = opening ? [btn, v, btn.height / 2, 0] : [v, btn, 0, btn.height / 2];
+      const frames = Array.from({ length: 13 }, (_, k) => {
+        const u = k / 12, s = lerp(p0.width, p1.width, u) / v.width;
+        const left = lerp(p0.left, p1.left, u), top = lerp(p0.top, p1.top, u), height = lerp(p0.height, p1.height, u);
+        return {
+          offset: u,
+          transform: `translate(${left - v.left}px, ${top - v.top}px) scale(${s})`,
+          clipPath: `inset(0px 0px ${Math.max(0, v.height - height / s)}px 0px round ${lerp(r0, r1, u) / s}px)`,
+        };
+      });
+      page.style.transformOrigin = '0 0';
+      const timing = { duration: 520, easing: 'cubic-bezier(.3, 1.2, .5, 1)', fill: 'both' }; // as the island's spring (fly)
+      const anims = [
+        blob.animate(opening ? [small, big] : [big, small], timing),
+        blob.animate(opening ? [{ opacity: 1 }, { opacity: 1, offset: 0.5 }, { opacity: 0 }] : [{ opacity: 0 }, { opacity: 1, offset: 0.4 }, { opacity: 1 }], { duration: 520, fill: 'both' }),
+        page.animate(frames, timing),
+      ];
+      btnEl.style.visibility = 'hidden'; // the bubble leaves from it, or lands on it
+      if (!opening) old.classList.add('shrinking'); // the page stays a little longer (notch.css)
+      const flight = { anims, done: () => { blob.remove(); btnEl.style.visibility = ''; page.style.transformOrigin = ''; } };
+      this.flights.push(flight);
+      anims[0].finished.then(() => {
+        flight.done();
+        this.flights = this.flights.filter((x) => x !== flight);
+      }).catch(() => {});
+      return opening ? 0 : 560;
     }
 
     // Shared-element transition: a copy of the old element and one of the new one travel
@@ -2669,7 +2735,7 @@
         </div>
         <div class="k-msg"></div>
         <div class="n-kys-top">
-          <div class="n-kys-face">${FACE_EYES}<span class="hat"></span><span class="ask">🍪</span></div>
+          <div class="n-kys-face" data-morph="kys">${FACE_EYES}<span class="hat"></span><span class="ask">🍪</span></div>
           <div class="n-kys-gauges"></div>
         </div>
         <div class="k-say"></div>
@@ -2680,7 +2746,8 @@
         <div class="n-kys-body"></div>
       </div>`,
       mount(el) {
-        el.querySelector('.n-back').onclick = () => { stopTyping(m); S.page = 'main'; render(m); };
+        // Back into its button (Notch.swell).
+        el.querySelector('.n-back').onclick = () => { stopTyping(m); S.notch.swellNext = { to: '.n-kysbtn' }; S.page = 'main'; render(m); };
         el.querySelector('.n-kys-body').onclick = (e) => kysPageClick(m, el, e);
         el.querySelector('.n-kys-body').addEventListener('pointerdown', (e) => kysDrag(m, el, e));
         el.addEventListener('mousemove', (e) => faceAim(el, e.clientX, e.clientY));
@@ -3158,7 +3225,7 @@
       size: 'expanded',
       html: `<div class="n-expanded">
         <div class="n-head"><span class="n-date-long" data-morph="date"></span><div class="n-head-right">
-          <button class="n-kysbtn" title="Kys"><span class="mini-kys"><i></i><i></i></span></button>
+          <button class="n-kysbtn" title="Kys"><span class="mini-kys" data-morph="kys"><i></i><i></i></span></button>
           <button class="n-gear" title="${t('island.settings')}">${icon('settings')}</button>
           <button class="n-bell" title="${t('island.notifications')}">${icon('bell')}<span class="n-badge"></span></button>
           <span class="n-time-big" data-morph="time"></span></div></div>
@@ -3195,7 +3262,8 @@
           render(m);
           rollText(value, before);
         };
-        el.querySelector('.n-kysbtn').onclick = () => { S.page = 'kys'; render(m); };
+        // Kys's page swells out of its button (Notch.swell), its eyes flying to its face (data-morph).
+        el.querySelector('.n-kysbtn').onclick = (e) => { S.notch.swellNext = { from: e.currentTarget }; S.page = 'kys'; render(m); };
         el.querySelector('.n-gear').onclick = () => { setExpanded(m, false); api.action('settings'); };
         el.querySelector('.n-date-long').onclick = () => openCalendar(m);
         el.querySelectorAll('.n-claude-refresh').forEach((b) => {

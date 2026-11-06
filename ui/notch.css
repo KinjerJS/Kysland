@@ -107,6 +107,12 @@ body.pos-bottom .notch-view { top: auto; bottom: 0; transform-origin: bottom cen
   font-size: 13px;
 }
 .notch-fly > * { white-space: nowrap; }
+/* A button opening its page (Kys's, island.js Notch.swell): a bubble with its look swells to the
+   whole island, or shrinks back into it with the page, which fades out on the way (not a tiny
+   page sitting on the button). */
+.notch-fly > .swell { position: fixed; background: rgba(255, 255, 255, .07); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .26); }
+body.theme-glass .notch-fly > .swell { background: var(--bubble); box-shadow: var(--bubble-rim); }
+.notch-view.leaving.shrinking { filter: none; transition: opacity .2s ease .1s; }
 
 .notch .icon, .notch-fly .icon { font-size: 15px; }
 .notch button {
