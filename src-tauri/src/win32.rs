@@ -114,6 +114,27 @@ pub fn set_foreground(h: isize) -> isize {
     }
 }
 
+/// Like `set_foreground`, also when Windows wouldn't let Kysland (it lets only the process the user
+/// is in, or the one that sent the last input): the input of the window in front shared for a
+/// moment. Returns the window that was in front.
+pub fn force_foreground(h: isize) -> isize {
+    use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
+    unsafe {
+        let (prev, target) = (GetForegroundWindow(), hwnd(h));
+        if prev == target { return h; }
+        let _ = SetForegroundWindow(target);
+        if GetForegroundWindow() != target && !prev.is_invalid() {
+            let (theirs, ours) = (GetWindowThreadProcessId(prev, None), GetCurrentThreadId());
+            if theirs != 0 && theirs != ours && AttachThreadInput(ours, theirs, true).as_bool() {
+                let _ = BringWindowToTop(target);
+                let _ = SetForegroundWindow(target);
+                let _ = AttachThreadInput(ours, theirs, false);
+            }
+        }
+        prev.0 as isize
+    }
+}
+
 // --- AppBar: reserves a strip of the screen --------------------------------------------------
 
 pub struct AppBar { h: isize, last: Option<(String, RECT)> }

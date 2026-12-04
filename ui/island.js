@@ -1653,6 +1653,9 @@
       claude: false,                 // Claude plan usage (if Claude Code is installed)
       'kys-grab': false,             // the hidden island's eyes can be pulled out: Kys runs free on the screen
       'kys-brain': 'simple',         // what Kys understands: "simple" (rules), "light" or "smart" (a local model, brain.rs)
+      spotlight: true,               // Win+Space opens the island as a search bar (read by the engine)
+      'spotlight-pinch': true,       // ...and four fingers pinched on the touchpad (spread: it closes)
+      'spotlight-search': 'https://www.google.com/search?q=%s', // the Spotlight's web search, %s: what's typed
       'notification-duration': 6,    // seconds
       transients: { volume: true, media: true, battery: true, network: true, workspace: true },
     },
@@ -1673,7 +1676,7 @@
       const unpress = () => { clearTimeout(pressT); pressAt = null; };
       notch.addEventListener('pointerdown', (e) => {
         if (e.button !== 0 || S.dodged || S.kysFree || S.moving
-          || e.target.closest('button, input, a, select, textarea, .n-progress, .n-bar, .k-inv, .k-talk')) return;
+          || e.target.closest('button, input, a, select, textarea, .n-progress, .n-bar, .k-inv, .k-talk, .n-spot')) return;
         pressAt = [e.clientX, e.clientY];
         clearTimeout(pressT);
         pressT = setTimeout(() => { pressAt = null; startEdit(m, true); }, 550); // already held: it follows at once
@@ -1738,6 +1741,9 @@
       notch.addEventListener('pointerup', swipeEnd);
       notch.addEventListener('pointercancel', swipeEnd);
       api.on('island-adjust', () => startEdit(m)); // the menu, the settings: waits to be grabbed, moved or resized
+      // Win+Space, four fingers pinched (option "spotlight"); spread ("close"): only closes it.
+      api.on('spotlight', (p) => (p?.close ? closeSpotlight(m) : toggleSpotlight(m)));
+      api.on('spotlight-apps', (list) => spotApps(m, list)); // apps installed or removed meanwhile
       // Theme "glass" (notch.css, Glass): what's under the island seen through it, and a light
       // that follows the cursor over it.
       const glass = m.conf.theme === 'glass';
@@ -1825,7 +1831,7 @@
         api.action('menu');
       });
       notch.addEventListener('wheel', (e) => {
-        if (S.dodged || e.target.closest('input, .n-history, .n-kys-body')) return; // lists scroll, not the volume
+        if (S.dodged || e.target.closest('input, .n-history, .n-kys-body, .n-spot')) return; // lists scroll, not the volume
         api.action('audio', e.deltaY < 0 ? 'up' : 'down', m.conf['scroll-step']);
       }, { passive: true });
       setInterval(() => render(m), 500);
@@ -2868,7 +2874,7 @@
     input.addEventListener('pointerdown', () => {
       if (S.typing) return;
       S.typing = true;
-      api.kys.typing(true).then(() => input.focus());
+      api.typing(true).then(() => input.focus());
     });
     input.addEventListener('focus', () => {
       S.typing = true;
@@ -2911,11 +2917,12 @@
     requestAnimationFrame(() => S.notch.resize());
   }
 
-  function stopTyping(m) {
+  /** `back`: false when what the island just opened (an app, a page) takes the keyboard. */
+  function stopTyping(m, back = true) {
     const S = m.island;
     if (!S.typing) return;
     S.typing = false;
-    api.kys.typing(false);
+    api.typing(false, back);
   }
 
   /** The face's eyes follow the cursor over the page. */
@@ -3218,6 +3225,7 @@
     if (S.page === 'notifs') return historyView(m);
     if (S.page === 'calendar') return calendarView(m);
     if (S.page === 'kys') return kysView(m);
+    if (S.page === 'spotlight') return spotlightView(m);
     const md = S.data.media?.has ? S.data.media : null;
     const now = dayjs();
     return {
@@ -3526,6 +3534,335 @@
       size: 'wide',
       html: `<div class="n-wide">${icon('layout-grid')}<span class="n-label">${t('island.desktop', { name: esc(ws.displayName || ws.name) })}</span></div>`,
     };
+  }
+
+  // --- Spotlight (Win+Space) ---------------------------------------------------------------------
+  // Win+Space (the engine keeps it from Windows, option "spotlight") opens the island as a search
+  // bar, with the keyboard: the Start menu's apps, a calculation (Enter copies its result), a link,
+  // the web. With nothing typed, the apps opened last. ↑↓ (Tab) choose, Enter opens, Escape (Win+
+  // Space again, a click elsewhere) closes and gives the keyboard back to the window that had it.
+  const SPOT_ICON = 32; // CSS px of an app's icon (notch.css)
+  const SPOT_APPS = 8; // apps at most in the results
+  const SPOT_RECENT = 5;
+  // Entries of the Start menu that aren't what's looked for (uninstallers, docs, websites...).
+  const SPOT_META = /uninstall|desinstall|readme|read me|\bhelp\b|\baide\b|documentation|manual|manuel|release notes|notes de version|licen[cs]e|website|site web/;
+  const fold = (s) => String(s).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+
+  function toggleSpotlight(m) {
+    const S = m.island;
+    if (S.page === 'spotlight' && S.expanded) return closeSpotlight(m);
+    if (S.kysFree || S.moving) { api.typing(false); return; } // busy elsewhere: the keyboard goes back
+    S.spot = { q: '', sel: 0, results: [], at: Date.now() };
+    S.page = 'spotlight';
+    if (!S.expanded) setExpanded(m, true); else render(m);
+    api.spotlight.apps().then((list) => spotApps(m, list)).catch(() => {});
+  }
+
+  /** `back`: false when what was opened (an app, a page) takes the keyboard. */
+  function closeSpotlight(m, back = true) {
+    const S = m.island;
+    if (S.page !== 'spotlight') return;
+    stopTyping(m, back);
+    setExpanded(m, false);
+  }
+
+  /** The apps' list from the engine, ready to search: names without accents or case, their words
+   *  and initials ("vsc" for Visual Studio Code). */
+  function spotApps(m, list) {
+    const S = m.island;
+    if (!S || !Array.isArray(list)) return;
+    S.spotApps = list.map((a) => {
+      const key = fold(a.name), words = key.split(/[^a-z0-9]+/).filter(Boolean);
+      return { ...a, key, words, initials: words.map((w) => w[0]).join(''), meta: SPOT_META.test(key) };
+    });
+    if (S.page === 'spotlight' && S.notch.current?.querySelector('.n-spot')) drawSpot(m, S.notch.current);
+  }
+
+  /** Apps opened from the Spotlight: how many times and when (they come first, and with nothing typed). */
+  function spotUsage() {
+    try { return JSON.parse(localStorage.getItem('spotlight')) || {}; } catch { return {}; }
+  }
+  function spotUsed(id) {
+    const usage = spotUsage();
+    usage[id] = { n: (usage[id]?.n || 0) + 1, at: Date.now() };
+    try { localStorage.setItem('spotlight', JSON.stringify(usage)); } catch { /* no storage: not remembered */ }
+  }
+
+  /** How well an app's name matches what's typed (folded): whole name, its start, a word's start,
+   *  its initials, anywhere, all the words typed, then its letters in order. -1: not at all. */
+  function appScore(a, q) {
+    const n = a.key;
+    let s;
+    if (n === q) s = 1000;
+    else if (n.startsWith(q)) s = 900;
+    else if (a.words.some((w) => w.startsWith(q))) s = 760;
+    else if (q.length > 1 && a.initials.startsWith(q)) s = 720;
+    else if (n.includes(q)) s = 520 - n.indexOf(q);
+    else {
+      const terms = q.split(/\s+/).filter(Boolean);
+      if (terms.length > 1 && terms.every((t) => n.includes(t))) s = 460;
+      else {
+        // Its letters in order, from the start of a word, not too spread out ("chrme": Chrome).
+        const letters = q.replace(/\s+/g, '');
+        if (letters.length < 3) return -1;
+        let at = -1;
+        for (let k = 0; k < n.length && at < 0; k++) if (n[k] === letters[0] && (k === 0 || !/[a-z0-9]/.test(n[k - 1]))) at = k;
+        if (at < 0) return -1;
+        let gaps = 0;
+        for (const c of letters.slice(1)) {
+          const k = n.indexOf(c, at + 1);
+          if (k < 0) return -1;
+          gaps += k - at - 1;
+          at = k;
+        }
+        if (gaps > Math.max(3, letters.length * 2)) return -1;
+        s = 300 - gaps * 6;
+      }
+    }
+    return s - n.length * 0.5 - (a.meta ? 300 : 0);
+  }
+
+  /** A calculation typed ("2+3*4", "15% * 80", "sqrt(2)", "2^10", "3,5 × 2"): its result, or null
+   *  (a number alone isn't one). Unfinished parentheses count as closed, so it shows while typing. */
+  function calculate(q) {
+    const s = q.trim().replace(/^=/, '').replace(/×/g, '*').replace(/÷/g, '/').replace(/,/g, '.').replace(/\s+/g, '').toLowerCase();
+    if (!/\d/.test(s) || !/[-+*/^%(]|[a-z]/.test(s.replace(/^[-+]/, ''))) return null;
+    const FN = { sqrt: Math.sqrt, sin: Math.sin, cos: Math.cos, tan: Math.tan, ln: Math.log, log: Math.log10, abs: Math.abs, exp: Math.exp, round: Math.round, floor: Math.floor, ceil: Math.ceil };
+    const CONST = { pi: Math.PI, e: Math.E };
+    let i = 0;
+    const fail = () => { throw new Error('calc'); };
+    const expr = () => {
+      let v = term();
+      while (s[i] === '+' || s[i] === '-') { const op = s[i++]; const r = term(); v = op === '+' ? v + r : v - r; }
+      return v;
+    };
+    const term = () => {
+      let v = unary();
+      for (;;) {
+        const c = s[i];
+        if (c === '*' || c === '/') { i++; const r = unary(); v = c === '*' ? v * r : v / r; }
+        else if (c && /[\d.(a-z]/.test(c)) v *= unary(); // 2pi, 3(1+2)
+        else return v;
+      }
+    };
+    const unary = () => (s[i] === '-' ? (i++, -unary()) : s[i] === '+' ? (i++, unary()) : power());
+    const power = () => { const b = postfix(); return s[i] === '^' ? (i++, Math.pow(b, unary())) : b; };
+    const postfix = () => { let v = primary(); while (s[i] === '%') { i++; v /= 100; } return v; };
+    const primary = () => {
+      if (s[i] === '(') { i++; const v = expr(); if (s[i] === ')') i++; else if (i < s.length) fail(); return v; }
+      const num = /^(\d+\.?\d*|\.\d+)/.exec(s.slice(i));
+      if (num) { i += num[0].length; return parseFloat(num[0]); }
+      const name = /^[a-z]+/.exec(s.slice(i))?.[0];
+      if (!name) return fail();
+      i += name.length;
+      if (name in CONST) return CONST[name];
+      if (name in FN && s[i] === '(') return FN[name](primary());
+      return fail();
+    };
+    try {
+      const v = expr();
+      return i === s.length && Number.isFinite(v) ? Number(v.toPrecision(12)) : null;
+    } catch { return null; }
+  }
+
+  /** A link typed ("github.com", "localhost:3000/x", "https://..."): the address to open, or null. */
+  function asUrl(q) {
+    const s = q.trim();
+    if (!s || /\s/.test(s)) return null;
+    if (/^https?:\/\/\S+$/i.test(s)) return s;
+    const host = /^(localhost|(\d{1,3}\.){3}\d{1,3}|([a-z\d-]+\.)+[a-z]{2,24})(:\d+)?([/?#]\S*)?$/i;
+    return host.test(s) ? `${/^(localhost|\d)/i.test(s) ? 'http' : 'https'}://${s}` : null;
+  }
+
+  function spotResults(m) {
+    const S = m.island, q = S.spot.q.trim(), apps = S.spotApps || [], usage = spotUsage();
+    const app = (a) => ({ kind: 'app', id: a.id, title: a.name, sub: t('spot.app') });
+    if (!q) {
+      const byId = new Map(apps.map((a) => [a.id, a]));
+      return Object.entries(usage).filter(([id]) => byId.has(id)).sort((a, b) => b[1].at - a[1].at)
+        .slice(0, SPOT_RECENT).map(([id]) => ({ ...app(byId.get(id)), sub: t('spot.recent') }));
+    }
+    const fq = fold(q);
+    const found = apps.map((a) => {
+      const s = appScore(a, fq);
+      return s < 0 ? null : { a, s: s + Math.min(150, 40 * Math.log2(1 + (usage[a.id]?.n || 0))) };
+    }).filter(Boolean).sort((x, y) => y.s - x.s).slice(0, SPOT_APPS);
+    const out = [];
+    const value = calculate(q);
+    if (value != null) {
+      const shown = value.toLocaleString(window.i18n.lang, { maximumFractionDigits: 10 });
+      out.push({ kind: 'calc', title: shown, sub: `${q.trim().replace(/^=/, '')} =`, icon: 'calculator', copy: value.toLocaleString(window.i18n.lang, { maximumFractionDigits: 10, useGrouping: false }) });
+    }
+    // A name's start or a word's start beats a link (a dot in an app's name: "Node.js").
+    const strong = found.filter((f) => f.s >= 700);
+    out.push(...strong.map((f) => app(f.a)));
+    const url = asUrl(q);
+    if (url) out.push({ kind: 'url', title: url.replace(/^https?:\/\//i, ''), sub: t('spot.link'), icon: 'link', url });
+    out.push(...found.filter((f) => f.s < 700).map((f) => app(f.a)));
+    const engine = m.conf['spotlight-search'] || 'https://www.google.com/search?q=%s';
+    out.push({ kind: 'web', title: q, sub: t('spot.web'), icon: 'globe', url: engine.replace('%s', encodeURIComponent(q)) });
+    return out;
+  }
+
+  const spotIcons = new Map(); // app id → data URL ('' : none)
+
+  function spotIcon(r) {
+    if (r.kind !== 'app') return `<span class="n-spot-ico sym">${icon(r.icon)}</span>`;
+    const url = spotIcons.get(r.id);
+    if (url) return `<span class="n-spot-ico"><img src="${url}" alt=""></span>`;
+    const letter = esc((r.title || '?').trim().charAt(0).toUpperCase());
+    return `<span class="n-spot-ico letter" data-icon="${esc(r.id)}" style="background:hsl(${hueOf(r.title)} 50% 42%)">${letter}</span>`;
+  }
+
+  /** The results, the chosen one marked. The apps' icons come from the engine, once each. */
+  function drawSpot(m, view) {
+    const S = m.island, sp = S.spot;
+    const list = view.querySelector('.n-spot-list');
+    if (!list || !sp) return;
+    sp.results = spotResults(m);
+    sp.sel = Math.min(sp.sel, Math.max(0, sp.results.length - 1));
+    view.querySelector('.n-spot').classList.toggle('has-results', sp.results.length > 0);
+    list.innerHTML = sp.results.map((r, i) => `<div class="n-spot-item ${r.kind}${i === sp.sel ? ' sel' : ''}" data-i="${i}">${spotIcon(r)}`
+      + `<span class="n-spot-text"><b>${esc(r.title)}</b><em>${esc(r.sub)}</em></span>`
+      + `<span class="n-spot-enter">${icon(r.kind === 'calc' ? 'copy' : 'corner-down-left')}</span></div>`).join('');
+    fitSpot(view);
+    keepInList(list, list.querySelector('.sel'));
+    requestAnimationFrame(() => S.notch.resize());
+    const missing = [...new Set(sp.results.filter((r) => r.kind === 'app' && !spotIcons.has(r.id)).map((r) => r.id))];
+    if (!missing.length) return;
+    missing.forEach((id) => spotIcons.set(id, '')); // asked once
+    api.spotlight.icons(missing, Math.round(SPOT_ICON * (window.devicePixelRatio || 1))).then((icons) => {
+      for (const [id, url] of Object.entries(icons || {})) spotIcons.set(id, url);
+      const now = S.notch.current;
+      now?.querySelectorAll('.n-spot-ico[data-icon]').forEach((el) => {
+        const url = spotIcons.get(el.dataset.icon);
+        if (!url) return;
+        el.className = 'n-spot-ico';
+        el.removeAttribute('style');
+        el.innerHTML = `<img src="${url}" alt="">`;
+      });
+    }).catch(() => {});
+  }
+
+  /** The results fit in the window (the island can't be taller than it): beyond, they scroll. */
+  function fitSpot(view) {
+    const list = view.querySelector('.n-spot-list');
+    list.style.maxHeight = '';
+    const over = view.offsetHeight - (window.innerHeight - 24);
+    if (over > 0) list.style.maxHeight = `${Math.max(96, list.offsetHeight - over)}px`;
+  }
+
+  /** The chosen result scrolled into the list's view (the list only: scrollIntoView would also
+   *  scroll the island's clipped inside while it's still growing). */
+  function keepInList(list, row) {
+    if (!row) return;
+    const l = list.getBoundingClientRect(), r = row.getBoundingClientRect();
+    if (r.top < l.top) list.scrollTop -= l.top - r.top;
+    else if (r.bottom > l.bottom) list.scrollTop += r.bottom - l.bottom;
+  }
+
+  function spotMove(m, view, by) {
+    const sp = m.island.spot;
+    if (!sp.results.length) return;
+    sp.sel = (sp.sel + by + sp.results.length) % sp.results.length;
+    view.querySelectorAll('.n-spot-item').forEach((el) => el.classList.toggle('sel', Number(el.dataset.i) === sp.sel));
+    keepInList(view.querySelector('.n-spot-list'), view.querySelector('.n-spot-item.sel'));
+  }
+
+  function spotChoose(m, view, i) {
+    const S = m.island, r = S.spot.results[i];
+    if (!r) return;
+    if (r.kind === 'app') {
+      spotUsed(r.id);
+      api.spotlight.open(r.id);
+      return closeSpotlight(m, false);
+    }
+    if (r.kind === 'url' || r.kind === 'web') {
+      api.action('open', r.url);
+      return closeSpotlight(m, false);
+    }
+    // A calculation: its result copied (through the input itself if the clipboard API says no),
+    // shown for a moment, then the keyboard goes back.
+    const input = view.querySelector('.n-spot input');
+    const viaInput = () => {
+      const was = input.value;
+      input.value = r.copy;
+      input.select();
+      const ok = document.execCommand('copy');
+      input.value = was;
+      if (!ok) throw new Error('copy');
+    };
+    (navigator.clipboard ? navigator.clipboard.writeText(r.copy) : Promise.reject()).catch(viaInput).then(() => {
+      const row = view.querySelector(`.n-spot-item[data-i="${i}"]`);
+      if (row) {
+        row.querySelector('em').textContent = t('spot.copied');
+        row.querySelector('.n-spot-enter').innerHTML = icon('check');
+        row.classList.add('done');
+      }
+      setTimeout(() => closeSpotlight(m), 650);
+    }).catch(() => closeSpotlight(m));
+  }
+
+  function spotlightView(m) {
+    const S = m.island;
+    return {
+      key: 'spotlight',
+      size: 'expanded',
+      html: `<div class="n-expanded n-spot-view"><div class="n-spot">
+        <label class="n-spot-bar">${icon('search')}<input type="text" spellcheck="false" autocomplete="off" placeholder="${esc(t('spot.placeholder'))}"></label>
+        <div class="n-spot-list"></div>
+      </div></div>`,
+      mount(el) {
+        const input = el.querySelector('input');
+        // The input keeps the keyboard: clicking a result (or beside) doesn't take it away from it.
+        el.addEventListener('mousedown', (e) => { if (e.target !== input) e.preventDefault(); });
+        // (Without scrolling: the island is still growing, its clipped inside would scroll to the input.)
+        const focus = () => input.focus({ preventScroll: true });
+        const take = () => {
+          S.typing = true;
+          api.typing(true).then(focus, focus);
+        };
+        take();
+        input.addEventListener('pointerdown', () => { if (!document.hasFocus()) take(); }); // Windows didn't give it: a click does
+        input.addEventListener('focus', () => { S.typing = true; });
+        // The keyboard gone elsewhere (a click outside the island, another window): it closes. (The
+        // window losing it leaves the input the page's active element: the page's focus tells.)
+        input.addEventListener('blur', () => setTimeout(() => lostFocus(m, el), 0));
+        input.addEventListener('input', () => {
+          S.spot.q = input.value;
+          S.spot.sel = 0;
+          drawSpot(m, el);
+        });
+        input.addEventListener('keydown', (e) => {
+          if (e.key === 'ArrowDown' || (e.key === 'Tab' && !e.shiftKey)) { e.preventDefault(); spotMove(m, el, 1); }
+          else if (e.key === 'ArrowUp' || (e.key === 'Tab' && e.shiftKey)) { e.preventDefault(); spotMove(m, el, -1); }
+          else if (e.key === 'Enter') { e.preventDefault(); spotChoose(m, el, S.spot.sel); }
+          else if (e.key === 'Escape') { e.preventDefault(); closeSpotlight(m); }
+        });
+        const list = el.querySelector('.n-spot-list');
+        list.addEventListener('mousemove', (e) => { // the mouse moving (not the list moving under it) chooses
+          const row = e.target.closest('.n-spot-item');
+          if (row && Number(row.dataset.i) !== S.spot.sel) spotMove(m, el, Number(row.dataset.i) - S.spot.sel);
+        });
+        list.addEventListener('click', (e) => {
+          const row = e.target.closest('.n-spot-item');
+          if (row) spotChoose(m, el, Number(row.dataset.i));
+        });
+        drawSpot(m, el);
+      },
+      update(el) {
+        // Every half second, in case no blur came (the keyboard never given to it, or taken away
+        // without the page hearing of it). Not inside the island's update: it closes it.
+        if (Date.now() - (S.spot?.at || 0) > 1200 && !document.hasFocus()) setTimeout(() => lostFocus(m, el), 0);
+      },
+    };
+  }
+
+  function lostFocus(m, el) {
+    const S = m.island;
+    const input = el.querySelector('.n-spot input');
+    if (S.page !== 'spotlight' || S.notch.current !== el || (document.hasFocus() && document.activeElement === input)) return;
+    closeSpotlight(m, false);
   }
 
   // --- Calendar (click on the date) ------------------------------------------------------------

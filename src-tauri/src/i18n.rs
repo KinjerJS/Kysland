@@ -61,6 +61,7 @@ const STRINGS: &[(&str, &str, &str)] = &[
     ("menu.peek", "Eyes peek out now and then", "Les yeux jettent un œil de temps en temps"),
     ("menu.adjust_island", "Move or resize the island…", "Déplacer ou redimensionner l'island…"),
     ("menu.close_bounce", "Bounce when closing", "Rebond à la fermeture"),
+    ("menu.spotlight", "Spotlight with Win + Space", "Spotlight avec Win + Espace"),
     ("menu.in_captures", "Visible in screenshots", "Visible sur les captures d'écran"),
     ("menu.glass_light", "Light following the mouse", "Lumière qui suit la souris"),
     ("menu.auto_hide", "Hide when the mouse is far away", "Se cacher quand la souris est loin"),

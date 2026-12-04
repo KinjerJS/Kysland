@@ -9,7 +9,9 @@ mod i18n;
 mod kys;
 mod media;
 mod notifs;
+mod spotlight;
 mod system;
+mod touchpad;
 mod util;
 mod win32;
 
@@ -277,13 +279,17 @@ fn reload(app: &AppHandle, force_layout: bool) {
         hub::emit("reload", Value::Null);
     }
     start_pollers(&cfg);
-    apply_system(&cfg);
+    apply_system(app, &cfg);
     update_tray(app);
     settings_changed(app);
 }
 
-fn apply_system(cfg: &Value) {
+fn apply_system(app: &AppHandle, cfg: &Value) {
     let island = config::island_conf(cfg);
+    let a = app.clone();
+    let spot = config::island_name(cfg).is_some() && island["spotlight"] != false;
+    spotlight::set_hotkey(spot, move |close| spotlight_key(&a, close));
+    touchpad::set_enabled(spot && island["spotlight-pinch"] != false);
     let hide_osd = config::island_name(cfg).is_some() && island["hide-windows-osd"] != false;
     let dodge_speed = (config::island_name(cfg).is_some() && island["dodge"] != false)
         .then(|| island["dodge-speed"].as_f64().unwrap_or(450.0));
@@ -920,7 +926,7 @@ fn set_setting(app: AppHandle, key: String, value: Value) -> Result<(), String> 
         "language" | "monitors" | "hide-on-fullscreen" => config::set_value(&[&key], value),
         "dodge" | "dodge-eyes" | "dodge-roam" | "dodge-roam-delay" | "dodge-speed" | "auto-hide" | "auto-hide-distance" | "peek" | "outline"
         | "close-bounce" | "side-shape" | "theme" | "glass" | "visible-in-captures" | "glass-light" | "claude" | "notifications" | "kys-brain" | "kys-grab" | "kys-skin"
-        | "hide-windows-osd" | "expand-on-hover" => {
+        | "hide-windows-osd" | "expand-on-hover" | "spotlight" | "spotlight-pinch" => {
             config::set_value(&[&island, &key], value)
         }
         "size" => match value.as_f64() {
@@ -1073,22 +1079,70 @@ fn kys_brain_model(action: String, model: String) {
     match action.as_str() { "download" => brain::download(m), "delete" => brain::delete_model(m), _ => {} }
 }
 
-/// Typing to Kys in the island: the island never takes the focus, except while its input is in
-/// use; the window that had it gets it back afterwards.
-#[tauri::command]
-fn kys_typing(window: WebviewWindow, on: bool) {
-    static PREVIOUS: Mutex<isize> = Mutex::new(0);
+/// The window that had the keyboard before the island took it (see island_typing).
+static TYPING_PREVIOUS: Mutex<isize> = Mutex::new(0);
+
+/// The island's window in front with the keyboard. Already there, nothing more: a focus asked again
+/// would land after the island gives the keyboard back (Win+Space closing it) and take it back.
+fn take_keyboard(window: &WebviewWindow) {
     let Ok(h) = window.hwnd() else { return };
     let h = h.0 as isize;
-    if on {
-        let prev = win32::set_foreground(h);
-        if prev != h { *PREVIOUS.lock().unwrap() = prev; }
-        let _ = window.set_focus();
-    } else {
-        let prev = std::mem::take(&mut *PREVIOUS.lock().unwrap());
-        if prev != 0 && win32::foreground() == h { win32::set_foreground(prev); }
-    }
+    if win32::foreground() == h { return; }
+    let prev = win32::force_foreground(h);
+    if prev != h { *TYPING_PREVIOUS.lock().unwrap() = prev; }
+    let _ = window.set_focus();
 }
+
+/// Typing in the island (to Kys, in the Spotlight): the island never takes the keyboard, except
+/// while one of its inputs is in use; the window that had it gets it back afterwards (`back`:
+/// false when the island opened something that takes it, an app or a page).
+#[tauri::command]
+fn island_typing(window: WebviewWindow, on: bool, back: Option<bool>) {
+    if on { return take_keyboard(&window); }
+    let prev = std::mem::take(&mut *TYPING_PREVIOUS.lock().unwrap());
+    let Ok(h) = window.hwnd() else { return };
+    if back != Some(false) && prev != 0 && win32::foreground() == h.0 as isize { win32::set_foreground(prev); }
+}
+
+/// Win+Space or four fingers pinched (option "spotlight", spotlight.rs, touchpad.rs): the island on
+/// the screen the cursor is on (or the first one) opens as a search bar, or closes, with the
+/// keyboard. Not over a fullscreen window (the island is hidden there); hidden from the cursor, it
+/// comes back first. `close` (fingers spread): only closes it, wherever it's open.
+fn spotlight_key(app: &AppHandle, close: bool) {
+    if close { return hub::emit("spotlight", json!({ "close": true })); }
+    let (cx, cy) = win32::cursor_pos();
+    let target = with(|s| {
+        let i = s.bars.iter().position(|b| { let (x, y, w, h) = b.monitor; cx >= x && cx < x + w && cy >= y && cy < y + h })
+            .or((!s.bars.is_empty()).then_some(0))?;
+        let bar = &mut s.bars[i];
+        if bar.fullscreen { return None; }
+        let hidden = bar.dodge.take().is_some();
+        bar.dodge_armed = false;
+        Some((bar.label.clone(), hidden))
+    });
+    let Some((label, hidden)) = target else { return };
+    if hidden { let _ = app.emit("dodge", json!({ "label": label, "on": false })); }
+    let a = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        if let Some(w) = a.get_webview_window(&label) { take_keyboard(&w); }
+        let _ = a.emit_to(label.as_str(), "spotlight", json!({ "label": label }));
+    });
+}
+
+/// The apps the Spotlight searches (name, id).
+#[tauri::command]
+async fn spotlight_apps() -> Value {
+    tauri::async_runtime::spawn_blocking(spotlight::apps).await.unwrap_or(Value::Array(vec![]))
+}
+
+/// Icons of apps of the Spotlight (`px` pixels square), by id.
+#[tauri::command]
+async fn spotlight_icons(ids: Vec<String>, px: i32) -> std::collections::HashMap<String, String> {
+    tauri::async_runtime::spawn_blocking(move || spotlight::icons(&ids, px)).await.unwrap_or_default()
+}
+
+#[tauri::command]
+fn spotlight_open(id: String) { spotlight::open(&id) }
 
 #[tauri::command]
 fn action(window: WebviewWindow, name: String, arg: Value, extra: Value) {
@@ -1205,6 +1259,7 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
         &PredefinedMenuItem::separator(app)?,
         &CheckMenuItem::with_id(app, "peek", t("menu.peek"), true, island["peek"] != false, None::<&str>)?,
         &CheckMenuItem::with_id(app, "close-bounce", t("menu.close_bounce"), true, island["close-bounce"] != false, None::<&str>)?,
+        &CheckMenuItem::with_id(app, "spotlight", t("menu.spotlight"), true, island["spotlight"] != false, None::<&str>)?,
         &MenuItem::with_id(app, "adjust-island", t("menu.adjust_island"), true, None::<&str>)?,
         &CheckMenuItem::with_id(app, "auto-hide", t("menu.auto_hide"), true, island["auto-hide"] == true, None::<&str>)?,
         &CheckMenuItem::with_id(app, "fullscreen", t("menu.fullscreen"), true, cfg["hide-on-fullscreen"] != false, None::<&str>)?,
@@ -1249,7 +1304,7 @@ fn on_menu(app: &AppHandle, id: &str) {
         }
         "fullscreen" => config::set_value(&["hide-on-fullscreen"], json!(cfg["hide-on-fullscreen"] == false)),
         "claude" => config::set_value(&[&island, "claude"], json!(config::island_conf(&cfg)["claude"] != true)),
-        "dodge" | "dodge-eyes" | "dodge-roam" | "peek" | "close-bounce" | "glass-light" => config::set_value(&[&island, id], json!(config::island_conf(&cfg)[id] == false)),
+        "dodge" | "dodge-eyes" | "dodge-roam" | "peek" | "close-bounce" | "glass-light" | "spotlight" =>config::set_value(&[&island, id], json!(config::island_conf(&cfg)[id] == false)),
         "auto-hide" | "visible-in-captures" => config::set_value(&[&island, id], json!(config::island_conf(&cfg)[id] != true)),
         "adjust-island" => {
             // On the screen the cursor is on (or the first one); the island waits there to be moved or resized.
@@ -1383,7 +1438,8 @@ pub fn run() {
         )
         .invoke_handler({
             let commands: Box<dyn Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Sync> = Box::new(tauri::generate_handler![init, run_command, notifications, set_hit_rects, action, settings_state, set_setting, settings_action,
-                kys_state, kys_earn, kys_buy, kys_feed, kys_wear, kys_play, kys_talk, kys_brain, kys_brain_model, kys_typing, kys_warm, kys_free, kys_offer, island_move, island_place]);
+                kys_state, kys_earn, kys_buy, kys_feed, kys_wear, kys_play, kys_talk, kys_brain, kys_brain_model, island_typing, kys_warm, kys_free, kys_offer, island_move, island_place,
+                spotlight_apps, spotlight_icons, spotlight_open]);
             // Which command runs (sync ones run on the main thread), for the watchdog's log.
             move |invoke: tauri::ipc::Invoke<tauri::Wry>| {
                 *RUNNING.lock().unwrap() = Some((invoke.message.command().to_owned(), Instant::now()));

@@ -53,6 +53,29 @@
     models: [{ id: 'light', size: 1107409472, ready: false }, { id: 'smart', size: 2497281120, ready: true }],
   };
 
+  const spotApps = [
+    ['Visual Studio Code', 'Microsoft.VisualStudioCode'], ['Google Chrome', 'Chrome'], ['Discord', 'com.squirrel.Discord.Discord'],
+    ['Spotify', 'SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify'], ['Calculatrice', 'Microsoft.WindowsCalculator_8wekyb3d8bbwe!App'],
+    ['Paramètres', 'windows.immersivecontrolpanel_cw5n1h2txyewy!microsoft.windows.immersivecontrolpanel'],
+    ['Explorateur de fichiers', 'Microsoft.Windows.Explorer'], ['Terminal', 'Microsoft.WindowsTerminal_8wekyb3d8bbwe!App'],
+    ['Steam', 'Valve.Steam'], ['Désinstaller Steam', '{7C5A40EF-A0FB-4BFC-874A-C0F2E0B9FA8E}\\Steam\\uninstall.exe'],
+    ['Node.js', '{6D809377-6AF0-444B-8957-A3773F02200E}\\nodejs\\node.exe'], ['GitHub Desktop', 'com.squirrel.GitHubDesktop.GitHubDesktop'],
+    ['Microsoft Edge', 'MSEdge'], ['OBS Studio', '{6D809377-6AF0-444B-8957-A3773F02200E}\\obs-studio\\bin\\64bit\\obs64.exe'],
+    ['Photos', 'Microsoft.Windows.Photos_8wekyb3d8bbwe!App'], ['Bloc-notes', 'Microsoft.WindowsNotepad_8wekyb3d8bbwe!App'],
+  ];
+  // A rounded tile with the app's colors (some apps have none: the island shows their letter).
+  const spotColors = { Chrome: ['#4285f4', '#34a853'], 'com.squirrel.Discord.Discord': ['#5865f2', '#404eed'], 'Microsoft.VisualStudioCode': ['#23a9f2', '#0065a9'],
+    'SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify': ['#1ed760', '#169c46'], 'Valve.Steam': ['#1b2838', '#2a475e'], MSEdge: ['#33c481', '#0c59a4'],
+    'Microsoft.WindowsCalculator_8wekyb3d8bbwe!App': ['#5c5c5c', '#2b2b2b'], 'Microsoft.WindowsTerminal_8wekyb3d8bbwe!App': ['#3a3a3a', '#111'] };
+  const spotIcon = (id) => {
+    const c = spotColors[id];
+    if (!c) return null;
+    const name = spotApps.find((a) => a[1] === id)[0];
+    return 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' width='64' height='64'><defs><linearGradient id='g' x1='0' y1='0' x2='0' y2='1'>`
+      + `<stop offset='0' stop-color='${c[0]}'/><stop offset='1' stop-color='${c[1]}'/></linearGradient></defs><rect x='4' y='4' width='56' height='56' rx='14' fill='url(#g)'/>`
+      + `<text x='32' y='42' font-family='Segoe UI' font-size='26' font-weight='700' fill='#fff' text-anchor='middle'>${name[0]}</text></svg>`);
+  };
+
   const responses = {
     init: () => ({
       config: {
@@ -92,6 +115,11 @@
     },
     kys_brain: () => brain,
     notifications: () => [],
+    // The Spotlight (spotlight.rs): apps as the Start menu lists them, their icons drawn here.
+    spotlight_apps: () => spotApps.map(([name, id]) => ({ name, id })),
+    spotlight_icons: ({ ids }) => Object.fromEntries(ids.map((id) => [id, spotIcon(id)]).filter(([, url]) => url)),
+    spotlight_open: () => null,
+    island_typing: () => null,
     settings_state: () => ({
       lang: 'en', version: '0.5.0', language: 'auto', monitors: 'primary', hideOnFullscreen: true, autostart: true,
       claudeInstalled: true, island: { claude: true, theme, glass, 'kys-brain': 'smart' }, brain,

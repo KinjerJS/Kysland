@@ -16,6 +16,7 @@
     'expand-on-hover': true, 'side-shape': 'bubble', size: 100, width: null, outline: 'auto', theme: 'classic', glass: 'frosted', dodge: true, 'dodge-speed': 450, 'dodge-eyes': true,
     'dodge-roam': true, 'dodge-roam-delay': 20, 'auto-hide': false, 'auto-hide-distance': 300, peek: true,
     'close-bounce': true, 'visible-in-captures': false, 'glass-light': true, notifications: true, 'hide-windows-osd': true, claude: false, 'kys-brain': 'simple', 'kys-grab': false, 'kys-skin': 'auto',
+    spotlight: true, 'spotlight-pinch': true,
   };
   // Top-level options, as named in the state sent by the engine.
   const TOP = { language: 'language', monitors: 'monitors', 'hide-on-fullscreen': 'hideOnFullscreen', autostart: 'autostart' };
@@ -157,6 +158,8 @@
         row(t('set.kys_grab'), t('set.kys_grab_desc'), toggle('kys-grab'), { disabled: eyesOff, sub: true }),
       ]),
       section(t('set.features'), [
+        row(t('set.spotlight'), t('set.spotlight_desc'), toggle('spotlight')),
+        row(t('set.pinch'), t('set.pinch_desc'), toggle('spotlight-pinch'), { disabled: !I.spotlight, sub: true }),
         row(t('set.notifications'), t('set.notifications_desc'), toggle('notifications')),
         row(t('set.osd'), t('set.osd_desc'), toggle('hide-windows-osd')),
         row(t('set.claude'), S.claudeInstalled ? t('set.claude_desc') : t('set.claude_missing'), toggle('claude'), { disabled: !S.claudeInstalled }),

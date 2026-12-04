@@ -2,6 +2,11 @@
 
 What changed in each version. The section of a version is also the text of its GitHub release.
 
+## 0.6.17 — 2026-12-05
+
+- **Spotlight, with Win + Space**: the island opens as a search bar, on the screen the mouse is on, ready to type. It finds the Start menu's apps (Store apps too, with their icons; accents and case don't matter, "vsc" finds Visual Studio Code), calculates (`15% * 80`, `2^10`, `sqrt(2)`, `3,5 × 2`; Enter copies the result), opens a link (`github.com`) or searches the web. ↑↓ or Tab to choose, Enter to open, Escape, Win + Space again or a click elsewhere to close: the keyboard goes back to the window you were in. With nothing typed, the apps opened last, and the ones opened often come first. Settings → Features → Spotlight (or `"spotlight": false`) gives Win + Space back to Windows; `"spotlight-search"` picks the web search.
+- **Or pinch four fingers together on the touchpad** (a precision touchpad, as on most laptops): the Spotlight opens, as with Win + Space; spread them apart and it closes. Windows has no gesture of its own there. Settings → Features → Four-finger pinch (or `"spotlight-pinch": false`) turns it off.
+
 ## 0.6.16 — 2026-11-06
 
 - **Kys's page opens out of its button**, as an app opens from its icon: in the open island, the Kys button swells into a bubble that fills the whole island, the page growing inside it, while Kys's little eyes fly to its face. Back, the other way: the page shrinks into the bubble, which lands on the button.

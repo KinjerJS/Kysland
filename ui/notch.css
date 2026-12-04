@@ -943,6 +943,45 @@ body.kys-skin-glass .n-kysbtn:hover .mini-kys { box-shadow: var(--kg-rims), 0 0 
 .k-talk input::placeholder { color: var(--notch-dim); }
 .notch .k-talk button { display: grid; place-items: center; width: 32px; border-radius: 10px; background: var(--notch-soft); color: var(--tint); }
 
+/* Spotlight (Win+Space, island.js): a search bar, its results under a line. */
+.n-expanded.n-spot-view { width: 540px; padding-top: 10px; padding-bottom: 12px; }
+.n-spot { display: flex; flex-direction: column; }
+.n-spot-bar { display: flex; align-items: center; gap: 12px; height: 46px; padding: 0 4px; cursor: text; }
+.n-spot-bar > .icon { font-size: 20px; color: var(--notch-dim); }
+.n-spot-bar input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: none;
+  outline: none;
+  background: none;
+  color: var(--notch-fg);
+  font: inherit;
+  font-size: 20px;
+  letter-spacing: -.2px;
+  caret-color: var(--tint);
+}
+.n-spot-bar input::placeholder { color: var(--notch-dim); }
+.n-spot.has-results .n-spot-bar { border-bottom: 1px solid var(--notch-soft); margin-bottom: 8px; padding-bottom: 4px; }
+.n-spot-list { display: flex; flex-direction: column; gap: 2px; overflow-y: auto; margin: 0 -10px; padding: 0 10px; }
+.n-spot-list::-webkit-scrollbar { width: 4px; }
+.n-spot-list::-webkit-scrollbar-thumb { background: var(--notch-soft); border-radius: 2px; }
+.n-spot-item { flex: none; display: flex; align-items: center; gap: 12px; height: 46px; padding: 0 10px; border-radius: 12px; cursor: pointer; transition: background .12s ease; }
+.n-spot-item.sel { background: rgba(255, 255, 255, 0.12); }
+.n-spot-ico { flex: none; width: 32px; height: 32px; display: grid; place-items: center; border-radius: 8px; overflow: hidden; }
+.n-spot-ico img { width: 100%; height: 100%; object-fit: contain; }
+.n-spot-ico.letter { color: #fff; font-weight: 700; font-size: 14px; }
+.n-spot-ico.sym { background: var(--notch-soft); color: var(--tint); }
+.n-spot-ico.sym .icon { font-size: 17px; }
+.n-spot-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.n-spot-text b, .n-spot-text em { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.n-spot-text b { font-weight: 600; font-size: 14px; }
+.n-spot-text em { font-style: normal; font-size: 11.5px; color: var(--notch-dim); }
+.n-spot-item.calc b { font-size: 18px; font-variant-numeric: tabular-nums; }
+.n-spot-enter { flex: none; color: var(--notch-dim); opacity: 0; transition: opacity .12s ease; }
+.n-spot-item.sel .n-spot-enter { opacity: 1; }
+.n-spot-item.done em, .n-spot-item.done .n-spot-enter { color: var(--green); }
+
 .n-kys-body {
   max-height: 260px;
   overflow-y: auto;
@@ -1247,6 +1286,8 @@ body.theme-glass .notch, body.theme-glass .notch-fly { text-shadow: 0 1px 3px rg
    ("popup-space"). */
 body.theme-glass .n-expanded { padding-top: 18px; padding-bottom: 24px; }
 body.theme-glass .n-kys-body { max-height: 234px; }
+body.theme-glass .n-expanded.n-spot-view { padding: 12px 24px 16px; }
+body.theme-glass .n-spot-item.sel { background: var(--bubble); box-shadow: var(--bubble-rim); }
 body.theme-glass .n-notif { padding-top: 15px; padding-bottom: 17px; }
 body.theme-glass .n-close { top: 12px; right: 14px; }
 

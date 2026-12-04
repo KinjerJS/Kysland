@@ -38,6 +38,10 @@ It also stretches for a moment on its own: a volume change, a new track, the cha
 
 Windows notifications drop into the island as they arrive. Click one to open its app, hover it to keep it on screen, swipe it toward the screen edge (up, at the top) to dismiss it. The bell of the expanded island keeps the last 30, and deleting them there also clears them from the Windows notification center.
 
+## Spotlight, with Win + Space
+
+Press **Win + Space** (or pinch four fingers together on the touchpad) and the island opens as a search bar, ready to type: an app from the Start menu, a calculation (`15% * 80`, `sqrt(2)`; Enter copies the result), a link, or a web search. ↑↓ to choose, Enter to open, Escape to close. With nothing typed, it shows the apps you opened last.
+
 ## Meet Kys
 
 The eyes have a name: **Kys**. It lives in the island, and it has a life of its own.
@@ -154,6 +158,9 @@ Island options (in the `"island"` section):
 | `auto-hide` / `auto-hide-distance` | `false` / `300` | Hide while the mouse is farther than this many px or on another screen |
 | `hide-windows-osd` | `true` | Handle the volume keys and hide the Windows volume flyout |
 | `volume-step` | `2` | Percent per volume key press |
+| `spotlight` | `true` | **Win + Space** opens the island as a search bar: the Start menu's apps, a calculation (Enter copies the result), a link, the web. Windows' own Win + Space (next keyboard layout) is then left to Alt + Shift |
+| `spotlight-search` | `"https://www.google.com/search?q=%s"` | The Spotlight's web search (`%s`: what's typed) |
+| `spotlight-pinch` | `true` | Four fingers pinched together on a precision touchpad open the Spotlight too (or close it); spread apart, they close it |
 | `notifications` | `true` | Show Windows notifications in the island |
 | `notification-duration` | `6` | Seconds per notification |
 | `claude` | `false` | Show Claude plan usage |
